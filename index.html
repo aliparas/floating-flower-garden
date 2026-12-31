@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Floating flower garden</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; }
+  body { --ink: #ffe3f0; --back: #2a1030; } canvas { display: block; touch-action: none; }
+</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }</script>
+</head>
+<body>
+<script type="module">
+// Floating flower garden: a heart-shaped meadow under the moon. Touch it and light runs through the flowers,
+// butterflies bring small messages, and at the end the flowers lift off and float together into a picture.
+// Made with code by @aliparas122. Based on "Floating flower garden" by @arpita_techai.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { credit, line, card, button, photoButton, chime, whoosh, ease, clamp, fonts, onTap, filming } from './kit/kit.js';
+await fonts; credit();
+
+// ---------------------------------------------------------------- settings (change these!)
+const FLOWERS = 3500;                 // flowers inside the heart
+const MEADOW = 2500;                  // flowers around the heart
+const HEART_SIZE = 5;                 // how big the heart is
+const BUTTERFLIES = 34;
+const MESSAGES = [                    // every tap, a butterfly brings the next one: change these
+  'I planted this one on a Tuesday.\nYou had just said good night.', 'You never liked cut flowers.\nSo these stay in the ground.',
+  'There are 3,920 of them.\nI counted twice, for you.', 'If you are tired, sit here.\nNobody will ask you anything.',
+  'The white ones are the days\nyou made easier.', 'Come closer.\nThey only open for you.'];
+const FLOWER_COLOURS = ['#ff4f8b', '#ffb03a', '#b45cff', '#4f8bff', '#ff7ad9', '#fff2c4'];
+const RIM_COLOUR = '#ffffff';         // the flowers on the heart's border
+const SPIRAL_TIME = 7;                // seconds for the camera to come down
+const PHOTO_PETALS = 9000;            // petals that build your photo
+
+// ---------------------------------------------------------------- scene
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x02030a); scene.fog = new THREE.FogExp2(0x02030a, 0.035);
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.05, 300);
+const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.enabled = false; controls.maxPolarAngle = 1.5; controls.minDistance = 3; controls.maxDistance = 24;
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.4, 0.75));
+composer.addPass(new OutputPass());
+
+// sky, stars, moon, ground
+const NIGHT = { value: 0 };                                       // 0 = night, 1 = the warm ending
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(140, 32, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { uW: NIGHT },
+  vertexShader: `varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
+  fragmentShader: `varying vec3 d; uniform float uW; void main(){ float h = clamp(d.y, 0., 1.); vec3 c = mix(mix(vec3(.012,.013,.036), vec3(.050,.016,.040), uW), vec3(.003,.005,.018), pow(h, .5)); float m = max(0., dot(d, normalize(vec3(.154,.482,-.862))));
+    c += vec3(.34,.33,.42) * pow(m, 90.) * .16 + vec3(.12,.12,.2) * pow(m, 9.) * .10; gl_FragColor = vec4(c, 1.); }` })));
+const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 64), new THREE.MeshBasicMaterial({ color: 0x040a0a }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
+{
+  const p = []; for (let i = 0; i < 2600; i++) { const v = new THREE.Vector3().randomDirection().multiplyScalar(120); v.y = Math.abs(v.y) + 5; p.push(v.x, v.y, v.z); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.4, fog: false, transparent: true, opacity: .8 })));
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), m = x.createRadialGradient(118, 116, 20, 128, 128, 122); m.addColorStop(0, '#fffdf2'); m.addColorStop(1, '#e6dcc6'); x.fillStyle = m; x.beginPath(); x.arc(128, 128, 122, 0, 7); x.fill();
+  for (const [a, b, r, o] of [[90, 90, 30, .10], [150, 120, 22, .08], [110, 165, 26, .09], [170, 175, 14, .1], [70, 140, 12, .1], [165, 70, 12, .08]]) { x.fillStyle = `rgba(120,110,120,${o})`; x.beginPath(); x.arc(a, b, r, 0, 7); x.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const moon = new THREE.Mesh(new THREE.CircleGeometry(5.4, 64), new THREE.MeshBasicMaterial({ map: t, transparent: true, fog: false })); moon.position.set(15, 47, -84); moon.lookAt(0, 3, 0); scene.add(moon);
+}
+
+// ---------------------------------------------------------------- textures drawn with canvas
+function flowerTexture() {                       // 4 white flower shapes in a 2x2 atlas (tinted later)
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+  const shapes = [[5, 0.42], [12, 0.2], [8, 0.3], [6, 0.38]];
+  shapes.forEach(([n, w], i) => {
+    const cx = (i % 2) * 128 + 64, cy = Math.floor(i / 2) * 128 + 64;
+    for (let k = 0; k < n; k++) {
+      x.save(); x.translate(cx, cy); x.rotate(k / n * Math.PI * 2);
+      const g = x.createLinearGradient(0, 0, 0, -56); g.addColorStop(0, '#8a8a8a'); g.addColorStop(.35, '#e2e2e2'); g.addColorStop(1, '#fff');
+      x.fillStyle = g; x.beginPath(); x.ellipse(0, -30, 56 * w, 28, 0, 0, Math.PI * 2); x.fill(); x.restore();
+    }
+    x.fillStyle = '#ffd36b'; x.beginPath(); x.arc(cx, cy, 9, 0, Math.PI * 2); x.fill();
+  });
+  return new THREE.CanvasTexture(c);
+}
+function wingTexture() {                          // one side of a butterfly, the body is on the left edge
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+  const wing = (cx, cy, rx, ry, a) => { x.save(); x.translate(cx, cy); x.rotate(a); const g = x.createRadialGradient(-rx * .7, ry * .4, 2, 0, 0, rx * 1.1); g.addColorStop(0, '#fff'); g.addColorStop(.7, 'rgba(255,255,255,.85)'); g.addColorStop(.86, 'rgba(60,40,70,.95)'); g.addColorStop(1, 'rgba(30,20,40,.95)'); x.fillStyle = g; x.beginPath(); x.ellipse(0, 0, rx, ry, 0, 0, 7); x.fill();
+    x.fillStyle = 'rgba(255,255,255,.95)'; for (let i = 0; i < 4; i++) { x.beginPath(); x.arc(rx * .82 * Math.cos(-.9 + i * .5), ry * .84 * Math.sin(-.9 + i * .5), 2.6, 0, 7); x.fill(); } x.restore(); };
+  wing(50, 88, 40, 26, .55); wing(60, 44, 58, 32, -.5); return new THREE.CanvasTexture(c);
+}
+
+// ---------------------------------------------------------------- the heart garden
+const heart = (t) => [16 * Math.sin(t) ** 3, -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))];
+const RIM = []; for (let i = 0; i < 200; i++) { const [x, z] = heart(i / 200 * Math.PI * 2); RIM.push([x * HEART_SIZE / 16, z * HEART_SIZE / 16]); }
+function inHeart(x, z) {                          // is the point inside the heart outline?
+  let inside = false;
+  for (let i = 0, j = RIM.length - 1; i < RIM.length; j = i++) {
+    const [xi, zi] = RIM[i], [xj, zj] = RIM[j];
+    if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+const pos = [], col = [], dat = [];
+function addFlower(x, y, z, colour, size, rim) {
+  const c = new THREE.Color(colour); pos.push(x, y, z); col.push(c.r, c.g, c.b);
+  dat.push(size, Math.floor(Math.random() * 4), Math.random(), rim);
+}
+for (let i = 0; i < 420; i++) {                   // white border
+  const [hx, hz] = heart(i / 420 * Math.PI * 2); const s = HEART_SIZE / 16;
+  addFlower(hx * s + (Math.random() - 0.5) * 0.2, 0.3, hz * s + (Math.random() - 0.5) * 0.2, RIM_COLOUR, 0.5, 1);
+}
+for (let n = 0; n < FLOWERS;) {                   // colourful inside
+  const x = (Math.random() - 0.5) * HEART_SIZE * 2.2, z = (Math.random() - 0.5) * HEART_SIZE * 2.2;
+  if (!inHeart(x, z)) continue; n++;
+  addFlower(x, 0.15 + Math.random() * 0.3, z, FLOWER_COLOURS[n % FLOWER_COLOURS.length], 0.3 + Math.random() * 0.2, 0);
+}
+for (let n = 0; n < MEADOW;) {                    // dimmer meadow outside
+  const a = Math.random() * Math.PI * 2, r = HEART_SIZE * 1.3 + Math.random() * 20; const x = Math.cos(a) * r, z = Math.sin(a) * r;
+  if (inHeart(x, z)) continue; n++;
+  addFlower(x, 0.15 + Math.random() * 0.2, z, FLOWER_COLOURS[n % FLOWER_COLOURS.length], 0.3 + Math.random() * 0.15, -1);
+}
+// ---------------------------------------------------------------- grass that moves in the wind
+const HIT = Array.from({ length: 5 }, () => new THREE.Vector3(0, 0, -99)); let hitN = 0;   // where you touched, and when
+const U = { uHit: { value: HIT }, uWarm: NIGHT, uTime: { value: 0 }, uTex: { value: flowerTexture() }, uScale: { value: innerHeight * 1.2 * renderer.getPixelRatio() }, uGo: { value: 0 } };
+const RING = `uniform vec3 uHit[5]; float ring(vec2 p, float now){ float s = 0.; for (int i = 0; i < 5; i++) { float a = now - uHit[i].z; if (a > 0. && a < 6.) { float d = distance(p, uHit[i].xy) - a * 3.4; s += exp(-d * d * 3.) * exp(-a * .55); } } return s; }`;
+{
+  const N = 26000, gp = new Float32Array(N * 9), gs = new Float32Array(N * 6);
+  for (let i = 0; i < N; i++) { const r = Math.sqrt(Math.random()) * 15, a = Math.random() * 6.283, x = Math.cos(a) * r, z = Math.sin(a) * r, h = .22 + Math.random() * .34, w = .018 + Math.random() * .014, q = Math.random() * 6.28, dx = Math.cos(q) * w, dz = Math.sin(q) * w, lx = (Math.random() - .5) * .22, lz = (Math.random() - .5) * .22;
+    gp.set([x - dx, 0, z - dz, x + dx, 0, z + dz, x + lx, h, z + lz], i * 9); const s = Math.random(); gs.set([0, s, 0, s, 1, s], i * 6); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(gp, 3)); g.setAttribute('aG', new THREE.BufferAttribute(gs, 2));
+  scene.add(new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: U, side: THREE.DoubleSide, vertexShader: `attribute vec2 aG; uniform float uTime; varying vec3 vC; ${RING}
+    void main(){ vec3 p = position; float r = ring(p.xz, uTime), w = sin(p.x * .7 + uTime * 1.3) + .5 * sin(p.z * 1.7 + uTime * 2.1 + aG.y * 3.); p.x += aG.x * (w * .05 + r * .14); p.y -= aG.x * r * .05;
+      vec4 mv = modelViewMatrix * vec4(p, 1.); vC = mix(vec3(.004,.016,.016), mix(vec3(.03,.11,.09), vec3(.07,.15,.12), aG.y), aG.x) + vec3(.25,.16,.2) * r * aG.x; vC *= exp(-max(0., -mv.z - 7.) * .07); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `varying vec3 vC; void main(){ gl_FragColor = vec4(vC, 1.); }` })));
+}
+const fg = new THREE.BufferGeometry();
+fg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+fg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+fg.setAttribute('aDat', new THREE.Float32BufferAttribute(dat, 4));
+const flowers = new THREE.Points(fg, new THREE.ShaderMaterial({
+  uniforms: U, vertexColors: true, transparent: true, depthWrite: false,
+  vertexShader: `attribute vec4 aDat; uniform float uTime, uScale, uGo; varying vec3 vCol; varying vec2 vCell; varying float vB, vT; ${RING}
+    void main(){
+      float open = smoothstep(0., 1., uGo * 1.8 - length(position.xz) * .13 - aDat.z * .25), r = ring(position.xz, uTime);
+      vec3 P = position; P.x += (sin(P.x * .7 + uTime * 1.3) * .05 + r * .1); P.y += r * .16;
+      vec4 mv = modelViewMatrix * vec4(P, 1.); gl_Position = projectionMatrix * mv; vT = aDat.z * 6.28 + sin(uTime * .8 + aDat.z * 30.) * .12;
+      gl_PointSize = min(aDat.x * uScale / -mv.z, 130.) * max(.0, open) * (.8 + .4 * aDat.z + r * .35);
+      // the whole heart has a heartbeat, and every flower a small twinkle of its own
+      float beat = pow(max(0., sin(uTime * 2.2 - length(position.xz) * .55)), 10.), rim = step(.5, aDat.w);
+      vB = mix(.40 + .16 * sin(uTime * (1. + aDat.z * 2.) + aDat.z * 60.) + .40 * beat, .72 + .3 * beat, rim) * (aDat.w < -.5 ? .42 : 1.) + r * 1.1;
+      vCol = color; vCell = vec2(mod(aDat.y, 2.), floor(aDat.y / 2.));
+    }`,
+  fragmentShader: `uniform sampler2D uTex; varying vec3 vCol; varying vec2 vCell; varying float vB, vT;
+    void main(){ vec2 c = gl_PointCoord - .5; c = mat2(cos(vT), sin(vT), -sin(vT), cos(vT)) * c; if (length(c) > .49) discard; vec2 uv = (vCell + c + .5) / 2.;
+      vec4 t = texture2D(uTex, uv); if (t.a < 0.05) discard; gl_FragColor = vec4(vCol * t.rgb * vB, t.a); }`,
+}));
+scene.add(flowers);
+
+// ---------------------------------------------------------------- butterflies with real wings
+const bf = [], wt = wingTexture(), wingGeo = new THREE.PlaneGeometry(1, 1); wingGeo.translate(.5, 0, 0); wingGeo.rotateX(-Math.PI / 2);
+for (let i = 0; i < BUTTERFLIES; i++) {
+  const g = new THREE.Group(), mat = new THREE.MeshBasicMaterial({ map: wt, color: new THREE.Color(FLOWER_COLOURS[i % FLOWER_COLOURS.length]).lerp(new THREE.Color('#fff'), .25), transparent: true, side: THREE.DoubleSide, depthWrite: false, fog: false });
+  const a = new THREE.Mesh(wingGeo, mat), b = new THREE.Mesh(wingGeo, mat); b.scale.x = -1; g.add(a, b); g.scale.setScalar(.2 + Math.random() * .12);
+  g.userData = { a, b, r: 1 + Math.random() * HEART_SIZE, t: Math.random() * 6.28, h: 1.1 + Math.random() * 1.5, sp: .2 + Math.random() * .3, f: 9 + Math.random() * 6, call: -99, to: new THREE.Vector3() }; scene.add(g); bf.push(g);
+}
+
+// ---------------------------------------------------------------- flowers that float into a picture
+let petals = null;
+function buildPicture(img) {
+  if (petals) { scene.remove(petals); petals.geometry.dispose(); }
+  const c = document.createElement('canvas'), W = 160, H = Math.round(160 * img.height / img.width), PIC = 5.6;
+  c.width = W; c.height = H; const x = c.getContext('2d'); x.drawImage(img, 0, 0, W, H); const px = x.getImageData(0, 0, W, H).data;
+  const p = [], from = [], cl = [], d = [];
+  for (let n = 0; n < PHOTO_PETALS; n++) {
+    const u = Math.random(), v = Math.random(), i = (Math.floor(v * H) * W + Math.floor(u * W)) * 4;
+    const k = (px[i] + px[i + 1] + px[i + 2]) / 765; if (k < 0.08) continue;   // skip dark background
+    p.push((u - 0.5) * PIC * W / H, 1.5 + (1 - v) * PIC, 0);
+    from.push((Math.random() - 0.5) * HEART_SIZE * 2, 0.3, (Math.random() - 0.5) * HEART_SIZE * 2);
+    cl.push(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255); d.push(0.10 + k * 0.05, Math.floor(Math.random() * 4), Math.random(), 0);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('aFrom', new THREE.Float32BufferAttribute(from, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(cl, 3)); g.setAttribute('aDat', new THREE.Float32BufferAttribute(d, 4));
+  petals = new THREE.Points(g, new THREE.ShaderMaterial({
+    uniforms: { ...U, uGo: { value: 0 } }, vertexColors: true, transparent: true, depthWrite: false,
+    vertexShader: `attribute vec3 aFrom; attribute vec4 aDat; uniform float uTime, uScale, uGo; varying vec3 vCol; varying vec2 vCell;
+      void main(){
+        float w = smoothstep(aDat.z * 0.5, aDat.z * 0.5 + 0.5, uGo), turn = (1. - w) * 5. * step(.001, w);
+        vec3 F = aFrom; F.xz = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * F.xz;            // they rise in a spiral
+        vec3 P = mix(F + vec3(0., w * 5., 0.), position, w * w * w);
+        P.z += sin(position.x * 1.2 - uTime * 2.) * 0.25 * w;            // the picture floats like a wave
+        vec4 mv = modelViewMatrix * vec4(P, 1.); gl_Position = projectionMatrix * mv;
+        gl_PointSize = min(aDat.x * uScale / -mv.z, 60.) * smoothstep(0., .08, w); vCol = color; vCell = vec2(mod(aDat.y, 2.), floor(aDat.y / 2.));
+      }`,
+    fragmentShader: `uniform sampler2D uTex; varying vec3 vCol; varying vec2 vCell;
+      void main(){ vec4 t = texture2D(uTex, (vCell + vec2(gl_PointCoord.x, 1. - gl_PointCoord.y)) / 2.); if (t.a < 0.05) discard;
+        gl_FragColor = vec4(vCol * vCol * t.rgb * 1.15, t.a); }`,
+  }));
+  petals.frustumCulled = false; scene.add(petals);
+}
+// the picture if you have not chosen a photo: two people on a hill, watching the sun
+function sunsetForTwo() {
+  const c = document.createElement('canvas'); c.width = 560; c.height = 560; const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 560);
+  x.beginPath(); x.arc(280, 280, 276, 0, 7); x.clip(); g.addColorStop(0, '#6a4bd0'); g.addColorStop(.35, '#e2579a'); g.addColorStop(.62, '#ff9a4d'); g.addColorStop(1, '#ffd98a'); x.fillStyle = g; x.fillRect(0, 0, 560, 560);
+  x.fillStyle = '#fff3c4'; x.beginPath(); x.arc(280, 300, 92, 0, 7); x.fill(); x.fillStyle = '#2f9a6a'; x.beginPath(); x.ellipse(280, 610, 420, 190, 0, 0, 7); x.fill(); x.fillStyle = '#57c07a'; for (let i = 0; i < 90; i++) x.fillRect(Math.random() * 560, 440 + Math.random() * 120, 5, 12);
+  const person = (px, shirt, hair, lean, long) => { x.save(); x.translate(px, 430); x.rotate(lean); x.fillStyle = shirt; x.beginPath(); x.moveTo(-46, 70); x.quadraticCurveTo(-52, -42, 0, -48); x.quadraticCurveTo(52, -42, 46, 70); x.fill(); x.fillStyle = hair; x.beginPath(); x.arc(0, -78, 34, 0, 7); x.fill(); if (long) { x.beginPath(); x.moveTo(-34, -84); x.quadraticCurveTo(-46, 10, -20, 16); x.lineTo(20, 16); x.quadraticCurveTo(46, 10, 34, -84); x.fill(); } x.restore(); };
+  person(222, '#ffffff', '#7a3b1e', .14, true); person(326, '#3d6bff', '#5a2a55', -.10, false); return c;
+}
+
+// ---------------------------------------------------------------- your hand
+const ray = new THREE.Raycaster(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), -.3), at = new THREE.Vector3(); let said = 0;
+function touch(x, y, quiet) {
+  ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera); if (!ray.ray.intersectPlane(floor, at) || at.length() > 16) return;
+  HIT[hitN++ % 5].set(at.x, at.z, U.uTime.value); if (quiet) return;
+  [0, 2, 4, 7].forEach((n, i) => chime(n + said % 5, .5, i * .06)); const b = bf[said % bf.length]; b.userData.call = U.uTime.value; b.userData.to.set(at.x, 1.0, at.z); card('', MESSAGES[said++ % MESSAGES.length]);
+}
+onTap(renderer.domElement, (x, y) => { if (!flying) touch(x, y); });
+let lastM = 0; renderer.domElement.addEventListener('pointermove', e => { if (flying || U.uTime.value - lastM < .45) return; lastM = U.uTime.value; touch(e.clientX, e.clientY, true); });
+
+// ---------------------------------------------------------------- camera: spiral down from the sky, later look up at the picture
+let start = performance.now(), flyAt = 0, flying = false; const DOWN = [0, 7.4, 10.2], LOOK = .2; const wide = () => Math.max(1, .82 / Math.min(1, innerWidth / innerHeight) * .9);
+const again = () => { start = performance.now(); flying = false; controls.enabled = false; card(); line(filming ? '' : 'Touch the flowers', { size: 32, at: '6%', hold: 11 }); };
+const fly = img => { buildPicture(img || sunsetForTwo()); flying = true; flyAt = performance.now(); controls.enabled = false; card(); line(''); whoosh(.4, 2.4, 260, 2200); for (let i = 0; i < 16; i++) chime(i, .35, i * .16); };
+button('Play again', again); button('Let them fly', () => fly()); photoButton('Your photo', fly); again();
+window.site = { again, fly, touch, get ready() { return true; } };
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); U.uScale.value = innerHeight * 1.2 * renderer.getPixelRatio();
+});
+const from = new THREE.Vector3(), goal = new THREE.Vector3(), aim = new THREE.Vector3(), v = new THREE.Vector3(); let last = 0;
+renderer.setAnimationLoop(() => {
+  const T = performance.now() / 1000, t = (performance.now() - start) / 1000, dt = Math.min(.05, T - last), W = wide(); last = T; U.uTime.value = T; U.uGo.value = clamp(t / 6);
+  if (!flying) {
+    NIGHT.value += (0 - NIGHT.value) * Math.min(1, dt * 2);
+    if (t < SPIRAL_TIME) { const k = t / SPIRAL_TIME, e = 1 - (1 - k) ** 2.4, a = -Math.PI * 1.6 * (1 - e); const r = 1 + (DOWN[2] * W - 1) * e, h = DOWN[1] * W + 26 * (1 - e) ** 1.5; camera.position.set(Math.sin(a) * r, h, Math.cos(a) * r); camera.lookAt(0, LOOK, 0); aim.set(0, LOOK, 0); }
+    else if (!controls.enabled) { controls.target.set(0, LOOK, 0); controls.enabled = true; }
+    from.copy(camera.position); if (controls.enabled) aim.copy(controls.target);
+  } else {
+    const k = ease((performance.now() - flyAt) / 4200); NIGHT.value = k; goal.set(Math.sin(T * .25) * .9, 3.6, 12.2 * Math.max(1, W * .86)); camera.position.lerpVectors(from, goal, k); v.lerpVectors(aim, new THREE.Vector3(0, 3.55, 0), k); camera.lookAt(v);
+  }
+  if (petals) { petals.visible = flying; petals.material.uniforms.uGo.value = flying ? clamp((performance.now() - flyAt) / 5200) : 0; }
+  for (const b of bf) {                        // flutter in circles above the garden, or come when they are called
+    const u = b.userData, a = u.t + T * u.sp, c = T - u.call, k = ease(c / 1.3) * (1 - ease((c - 4) / 1.6)); v.set(Math.cos(a) * u.r, u.h + Math.sin(T * 1.3 + u.t) * .25, Math.sin(a) * u.r).lerp(u.to, k);
+    b.rotation.set(.25, -a + Math.PI + Math.sin(T + u.t) * .4, Math.sin(T * 2 + u.t) * .15); b.position.copy(v); const flap = Math.sin(T * u.f * (1 - k * .6)) * 1.0 + .25; u.a.rotation.z = flap; u.b.rotation.z = -flap;
+  }
+  if (controls.enabled) controls.update(); composer.render();
+});
+</script>
+</body>
+</html>
